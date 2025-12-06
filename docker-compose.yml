@@ -1,0 +1,70 @@
+services:
+
+  doctor-service:
+    build:
+      context: ./servers/DoctorService
+      dockerfile: Dockerfile
+    container_name: medical-cliniai-doctor-service
+    ports:
+      - "${DOCTOR_SERVICE_PORT:-8083}:8083"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8083
+      - AWS__Region=${AWS_REGION:-ap-southeast-1}
+      - AWS__AccessKey=${AWS_ACCESS_KEY}
+      - AWS__SecretKey=${AWS_SECRET_KEY}
+      - DynamoDB__FolderTable=${DYNAMODB_FOLDER_TABLE:-medical-cliniai-folders}
+      - DynamoDB__ChatSessionTable=${DYNAMODB_CHAT_SESSION_TABLE:-medical-cliniai-chatsessions}
+      - S3__BucketName=${S3_BUCKET_NAME:-medical-cliniai-storage}
+      - CliniAI__BaseUrl=${CLINIAI_BASE_URL:-http://clinisearch:8000}
+      - CliniAI__Timeout=${CLINIAI_TIMEOUT:-1200}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - medical-cliniai-network
+
+  # Web Application (Next.js)
+  web-app:
+    build:
+      context: ./web_app
+      dockerfile: Dockerfile
+      target: production
+      args:
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8083}
+        - NEXT_PUBLIC_XRAY_DETECTION_API=${NEXT_PUBLIC_XRAY_DETECTION_API}
+    container_name: medical-cliniai-web-app
+    ports:
+      - "${WEB_APP_PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8083}
+      - NEXT_PUBLIC_XRAY_DETECTION_API=${NEXT_PUBLIC_XRAY_DETECTION_API}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)}).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - medical-cliniai-network
+    depends_on:
+      - doctor-service
+
+volumes:
+  redis_data:
+    driver: local
+  model_cache:
+    driver: local
+
+networks:
+  medical-cliniai-network:
+    driver: bridge
+
